@@ -101,3 +101,32 @@ pi -ne --no-builtin-tools -e /path/to/pi-freehand/sqlite/index.ts   # FREEHAND_D
 **Moving to production (Postgres + remote sandbox):** `pos` becomes `numeric`, `body` becomes `jsonb`, and the CAS is `UPDATE memory SET version = version + 1 WHERE session_id = $1 AND version = $2` in the same transaction as the item change, with zero rows updated meaning stale. `bash` wraps the sandbox's remote exec. For long timeouts, start the command detached under a job ID and reattach after a server restart instead of re-running it.
 
 **Tests:** `test/freehand-sqlite.test.ts` (7 tests) covers both tools being exposed, remember-by-default, list/drop and what the next request sees, the stale-version refusal (and that appends don't cause it), parallel edits, note placement and folding, call/result pairing, orphan results, and unanswered calls. In a Pi checkout, copy `sqlite/index.ts` to `packages/coding-agent/examples/extensions/freehand/sqlite/index.ts` next to v1 and run the same vitest config. `smoke/scripted-model-sqlite.ts` runs v2 through the published CLI.
+
+## Future work: context budget and output cap
+
+Not implemented. Two separate concerns, which this proof of concept still mixes together:
+
+- **Context budget (harness-owned, mechanical):** how much context a session may use, and how big a single tool result may be. Deterministic rules, with no model judgment.
+- **Context management (model-owned, judgment):** what the model keeps, condenses or drops. In v2 this is the `memory` tool. It should be renamed `context` (tables `context` / `context_item`), because "memory" suggests something that persists across sessions, and that name is better kept free for a real cross-session store.
+
+### Why a budget is still needed
+
+The paper's harness puts no cap on tool output: full output arrives, and the model trims it from its transcript. This build kept Pi's fixed 50 KB / 2,000-line cap instead, which removes most of the pressure that makes pruning worthwhile. That's one reason the model never pruned in our runs: peak usage was ~50k tokens of a 500k window, Pi never auto-compacted, and the model never edited its context.
+
+Removing the cap entirely doesn't work either: a result that doesn't fit makes the next request fail. The cap should follow the space actually left, not a fixed size.
+
+### Proposed rule: cap results to the remaining headroom, and spill the rest
+
+```
+max_result = window - used - reserve
+reserve    = model max output tokens + a small margin to act
+```
+
+- **Dynamic, not fixed.** Early in a session the cap is effectively off: with 450k free, a 164 KB file arrives intact, as in the paper. It only kicks in as the context fills up, so it's a safety limit rather than a preset.
+- **Why the reserve:** a result that exactly fills the headroom still leaves the model stuck. It can't reply, or even call `context` to prune. The reserve keeps room for that next step.
+- **Spill, don't drop.** When a result exceeds `max_result`, store the full output (a file in the sandbox or a row in the server database) and return head + tail + a pointer, sized to fit. The model can `grep` or `sed` the stored copy later.
+- **Count tokens conservatively** (e.g. chars / 3, not / 4). Providers reject on tokens, and numeric data such as CSV tokenizes poorly: the 51 KB catalog dump in our runs was ~22k tokens.
+- **Report it in the meter** when it fires, e.g. `[freehand] result spilled: ~182k tokens > ~41k free, full output at <path>`, so the model knows it saw part of the result.
+- **Budget ≤ model window.** `window` can be set below the model's real limit, to make pruning start earlier or to bound cost.
+
+This keeps the split clean. The budget protects the session even when the model never prunes, which is what happened in every run so far. The `context` tool lets the model do better than the mechanical rule when it chooses to.
