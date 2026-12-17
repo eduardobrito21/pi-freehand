@@ -104,6 +104,8 @@ pi -ne --no-builtin-tools -e /path/to/pi-freehand/sqlite/index.ts   # FREEHAND_D
 
 ## Future work: context budget and output cap
 
+See also [docs/remote-bash.md](docs/remote-bash.md) for running bash in a remote sandbox.
+
 Not implemented. Two separate concerns, which this proof of concept still mixes together:
 
 - **Context budget (harness-owned, mechanical):** how much context a session may use, and how big a single tool result may be. Deterministic rules, with no model judgment.
