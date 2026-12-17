@@ -430,6 +430,12 @@ export default function freehandSqlite(pi: ExtensionAPI) {
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			const { store: s, sessionId } = open(ctx);
 			const reply = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
+			// Edits report the new totals, so the model can check an edit without listing again.
+			const tokensBefore = s.header(sessionId).tokens;
+			const totals = (version: number) => {
+				const after = s.header(sessionId).tokens;
+				return `memory version ${version} · ${s.items(sessionId).length} items · ~${after} tokens (was ~${tokensBefore})`;
+			};
 			const need = <T>(value: T | undefined, name: string): T => {
 				if (value === undefined) throw new Error(`${params.op} needs ${name}`);
 				return value;
@@ -452,12 +458,12 @@ export default function freehandSqlite(pi: ExtensionAPI) {
 				case "drop": {
 					const ids = need(params.ids, "ids");
 					const { version } = s.drop(sessionId, need(params.version, "version"), ids);
-					return reply(`dropped ${ids.map((i) => `#${i}`).join(", ")} · memory version ${version}`);
+					return reply(`dropped ${ids.map((i) => `#${i}`).join(", ")} · ${totals(version)}`);
 				}
 				case "replace": {
 					const id = need(params.id, "id");
 					const { version } = s.replace(sessionId, need(params.version, "version"), id, need(params.text, "text"));
-					return reply(`replaced #${id} with a note · memory version ${version}`);
+					return reply(`replaced #${id} with a note · ${totals(version)}`);
 				}
 				case "note": {
 					const { result, version } = s.note(
@@ -466,7 +472,7 @@ export default function freehandSqlite(pi: ExtensionAPI) {
 						need(params.after, "after"),
 						need(params.text, "text"),
 					);
-					return reply(`added note #${result} · memory version ${version}`);
+					return reply(`added note #${result} · ${totals(version)}`);
 				}
 			}
 		},

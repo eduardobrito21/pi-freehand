@@ -94,7 +94,9 @@ describe("freehand sqlite", () => {
 				.map(text)
 				.join("\n"),
 		).not.toContain("BIG-OUTPUT");
-		expect(text(after.at(-1)!)).toContain("dropped #2 · memory version 1");
+		expect(text(after.at(-1)!)).toMatch(/dropped #2 · memory version 1 · 2 items · ~(\d+) tokens \(was ~(\d+)\)/);
+		const [, now, was] = text(after.at(-1)!).match(/~(\d+) tokens \(was ~(\d+)\)/)!;
+		expect(Number(now)).toBeLessThan(Number(was));
 		expect(h.session.messages.map((m) => JSON.stringify(m)).join("\n")).toContain("BIG-OUTPUT");
 	});
 
@@ -115,7 +117,7 @@ describe("freehand sqlite", () => {
 		await h.session.prompt("go");
 
 		const results = toolResults(h);
-		expect(text(results[2])).toMatch(/added note #\d+ · memory version 1/);
+		expect(text(results[2])).toMatch(/added note #\d+ · memory version 1 · \d+ items · ~\d+ tokens \(was ~\d+\)/);
 		expect(results[3].isError).toBe(true);
 		expect(text(results[3])).toContain("memory changed (version is now 1, you passed 0)");
 	});
