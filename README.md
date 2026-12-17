@@ -1,5 +1,10 @@
 # FREEHAND for Pi
 
+Two proofs of concept, one per folder:
+
+- **v1, `index.ts`**: the paper as written. The model's context is an editable `transcript.json` it changes with bash.
+- **v2, `sqlite/`**: the server shape. Context is working memory in SQL tables, edited through a `memory` tool; bash is meant to run remotely. See [v2](#v2-working-memory-in-sqlite) below.
+
 A proof of concept of *FREEHAND: The Bitter Lesson Comes to Agent Harnesses* (arXiv 2612.02442), built as a single [Pi](https://github.com/earendil-works/pi) extension.
 
 The paper's rule: **give the model a shell, its own memory and a meter, and let it decide the rest.**
@@ -68,3 +73,30 @@ cd <pi>/packages/coding-agent && npx vitest run -c freehand.vitest.config.ts
 - **Prompt cache.** Edits invalidate the cache from the edit point onward. The meter is persisted into the file rather than injected fresh, so unedited prefixes stay cacheable. The paper's ablation (self-managed context: 5–18% cheaper) suggests the model's pruning pays for the misses.
 - **Gate by model tier.** The paper's lower-tier results go the other way (first-party harnesses win by 5–7 points). Keep FREEHAND as a mode for frontier models, not the default for every model.
 - **Evaluate before deciding.** Run the same task set through your current harness and through this one, and compare pass rate, cost per task and wall time. The meter and Pi's session log give you all three.
+
+## v2: working memory in SQLite
+
+The file is swapped for two tables. This matches a server that keeps the model's memory in its own database while bash runs in a remote sandbox (here bash stays local, as Pi's built-in).
+
+```bash
+pi -ne --no-builtin-tools -e /path/to/pi-freehand/sqlite/index.ts   # FREEHAND_DB=/path/memory.db to choose the database
+```
+
+**Schema** (`sqlite/index.ts`, `MemoryStore`):
+
+- `memory`: one row per session. `version` (bumped only by the model's edits), `tokens`, `last_seen_key` (the last Pi message copied in).
+- `memory_item`: one row per item, ordered by `pos` (a real number, so notes can go between items). `kind` is `user`, `step` or `note`. `body` is the item's Pi messages as JSON. `entry_keys` links back to Pi's log.
+
+**Behavior:**
+
+- **Remember by default.** Before each request the harness inserts the new messages as items. Most turns only insert rows, so the rendered prefix is unchanged and stays prompt-cacheable.
+- **A step is one row:** an assistant message together with its tool results. A call can't be separated from its result, so there's no repair pass. Rendering only stubs a call whose result never arrived, and folds a note into the neighbouring user turn so no provider sees two user turns in a row.
+- **One `memory` tool.** `list` gives id, kind, token size and a one-line preview per item, plus the version. `view` shows one item in full. `drop`, `replace` (the item becomes a note in the same place) and `note` (insert after an item; `after: 0` puts it first).
+- **Compare-and-swap.** `drop`, `replace` and `note` must pass the version from the latest `list`, and a stale one is refused ("List it again"). Appends don't bump the version, so a turn passing doesn't invalidate what the model read; only another edit does. Two parallel edits with the same version: one wins, one is refused (tested).
+- **Meter** adds the item count and version: `[freehand] context ~X/Y · memory N items vK · tokens in … · cost … · elapsed …`.
+- **Pi's session log is the audit trail.** It's never edited or sent. Every memory edit is a tool call in it, so the memory can be rebuilt as of any point.
+- If Pi rewrites its own history (overflow compaction, `/tree`, fork), memory is rebuilt from it, the version is bumped, and the model is told.
+
+**Moving to production (Postgres + remote sandbox):** `pos` becomes `numeric`, `body` becomes `jsonb`, and the CAS is `UPDATE memory SET version = version + 1 WHERE session_id = $1 AND version = $2` in the same transaction as the item change, with zero rows updated meaning stale. `bash` wraps the sandbox's remote exec. For long timeouts, start the command detached under a job ID and reattach after a server restart instead of re-running it.
+
+**Tests:** `test/freehand-sqlite.test.ts` (7 tests) covers both tools being exposed, remember-by-default, list/drop and what the next request sees, the stale-version refusal (and that appends don't cause it), parallel edits, note placement and folding, call/result pairing, orphan results, and unanswered calls. In a Pi checkout, copy `sqlite/index.ts` to `packages/coding-agent/examples/extensions/freehand/sqlite/index.ts` next to v1 and run the same vitest config. `smoke/scripted-model-sqlite.ts` runs v2 through the published CLI.

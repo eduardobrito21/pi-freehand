@@ -13,6 +13,6 @@ export default mergeConfig(
 				},
 			],
 		},
-		test: { include: ["test/freehand.test.ts"] },
+		test: { include: ["test/freehand.test.ts", "test/freehand-sqlite.test.ts"] },
 	}),
 );
