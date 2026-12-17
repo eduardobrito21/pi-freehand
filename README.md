@@ -48,7 +48,7 @@ Safety rails that keep a model-edited file sendable:
 
 ## Tests
 
-`test/freehand.test.ts` drives a real Pi `AgentSession` with a scripted model (10 tests). It covers the prompt and the single tool, the meter, self-pruning and what the next turn sees, the full log staying intact, broken-file recovery, image externalization, a second prompt building on the edited transcript, timeouts (default, model-set, >24 h rejected), and compaction cancellation.
+`test/freehand.test.ts` drives a real Pi `AgentSession` with a scripted model (11 tests). It covers the prompt and the single tool, the meter, self-pruning and what the next turn sees, the full log staying intact, broken-file recovery, Pi-only tool details kept out of the file, image externalization, a second prompt building on the edited transcript, timeouts (default, model-set, >24 h rejected), and compaction cancellation.
 
 To run them inside a Pi checkout:
 

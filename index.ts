@@ -95,6 +95,16 @@ function externalizeImages(m: AnyMessage, imageDir: string): AnyMessage {
 	return { ...m, content } as AnyMessage;
 }
 
+/**
+ * Drop fields that Pi keeps for its UI but never sends to the model (tool `details` such as truncation
+ * metadata), so the file the model edits matches what it actually sees.
+ */
+function stripHarnessOnly(m: AnyMessage): AnyMessage {
+	if (m.role !== "toolResult" || !("details" in m)) return m;
+	const { details: _details, ...rest } = m as AnyMessage & { details?: unknown };
+	return rest as AnyMessage;
+}
+
 /** Turn {type:"image", path} blocks back into base64 for the provider. */
 function resolveImages(m: AnyMessage, baseDir: string): AnyMessage {
 	const blocks = blocksOf(m);
@@ -395,7 +405,7 @@ export default function freehand(pi: ExtensionAPI) {
 			managed = [];
 			fresh = history;
 		}
-		managed = [...managed, ...fresh.map((m) => externalizeImages(m, s.imageDir))];
+		managed = [...managed, ...fresh.map((m) => externalizeImages(stripHarnessOnly(m), s.imageDir))];
 		const last = history.at(-1);
 		if (last) s.lastSeenKey = messageKey(last);
 

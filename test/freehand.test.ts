@@ -94,6 +94,24 @@ describe("freehand", () => {
 		expect(full).toContain("SECRET-OUTPUT");
 	});
 
+	it("leaves Pi-only tool details out of transcript.json", async () => {
+		const h = await setup();
+		const seen: Message[][] = [];
+		h.setResponses([
+			fauxAssistantMessage(fauxToolCall("bash", { command: "seq 1 5000" }), { stopReason: "toolUse" }),
+			(ctx) => {
+				seen.push(ctx.messages);
+				return fauxAssistantMessage("ok");
+			},
+		]);
+		await h.session.prompt("count");
+		const piResult = h.session.messages.find((m) => m.role === "toolResult") as { details?: unknown };
+		expect(piResult.details).toBeDefined();
+		const path = getCurrentSystemPrompt(seen[0]).match(/(\S+transcript\.json)/)![1];
+		const file = JSON.parse(readFileSync(path, "utf8"));
+		expect(file.find((m: { role: string }) => m.role === "toolResult")).not.toHaveProperty("details");
+	});
+
 	it("restores the last valid transcript when the model breaks the file", async () => {
 		const h = await setup();
 		const seen: Message[][] = [];
